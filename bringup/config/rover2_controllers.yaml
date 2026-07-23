@@ -23,8 +23,8 @@ pid_controller_left_wheel_joint:
     command_interface: velocity
 
     reference_and_state_interfaces:
-      - velocity
       - position
+      - velocity
 
     gains:
       left_wheel_joint: {"p": 0.5, "i": 2.5, "d": 0.0, "i_clamp_min": -10.0, "i_clamp_max": 10.0, "antiwindup": true, "feedforward_gain": 0.95}
@@ -40,8 +40,8 @@ pid_controller_right_wheel_joint:
     command_interface: velocity
 
     reference_and_state_interfaces:
-      - velocity
       - position
+      - velocity
 
     gains:
       right_wheel_joint: {"p": 0.5, "i": 2.5, "d": 0.0, "i_clamp_min": -10.0, "i_clamp_max": 10.0, "antiwindup": true, "feedforward_gain": 0.95}
