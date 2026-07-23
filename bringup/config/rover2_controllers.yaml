@@ -23,7 +23,6 @@ pid_controller_left_wheel_joint:
     command_interface: velocity
 
     reference_and_state_interfaces:
-      - position
       - velocity
 
     gains:
@@ -40,7 +39,6 @@ pid_controller_right_wheel_joint:
     command_interface: velocity
 
     reference_and_state_interfaces:
-      - position
       - velocity
 
     gains:
