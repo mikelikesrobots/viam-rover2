@@ -95,14 +95,42 @@ export USE_PROXY=0
 ./setup-robotics-jazzy.sh
 ```
 
-Any remaining dependencies will be installed by the `rosdep` command in the next section.
+Any remaining ROS 2 dependencies will be installed by the `rosdep` command in a later section. However, we do need some extra dependencies for the RP2040 flashing, as follows:
+
+```bash
+sudo apt install -y \
+  cmake \
+  gcc-arm-none-eabi \
+  libnewlib-arm-none-eabi \
+  libstdc++-arm-none-eabi-newlib \
+  libgpiod2 \
+  gpiod \
+  udisks2
+```
+## RP2040 Setup
+
+In order to flash the RP2040, this one-time setup needs to be performed to grant the correct permissions for controlling the USB port.
+
+```bash
+sudo sh -c 'echo "SUBSYSTEM==\"gpio\", KERNEL==\"gpiochip[0-9]*\", MODE=\"0660\", GROUP=\"dialout\"" > /etc/udev/rules.d/99-gpio.rules'
+sudo udevadm control --reload-rules
+sudo udevadm trigger
+sudo usermod -aG dialout "$USER"
+```
+
+Log out and back in to enforce the new permissions. You can also optionally check the permissions are working using the following commands:
+
+```bash
+groups
+ls -l /dev/gpiochip0
+```
 
 ## Building
 
 ```bash
 # Clone into your colcon workspace src/
 cd ~/ros2_ws
-git clone https://github.com/mikelikesrobots/viam-rover2.git src/viam_rover2
+git clone --recurse-submodules https://github.com/mikelikesrobots/viam-rover2.git src/viam_rover2
 
 # Install ROS dependencies
 source /opt/ros/jazzy/setup.bash
@@ -341,9 +369,8 @@ cd firmware/rp2040
 mkdir build && cd build
 cmake ..
 make -j4
-# Then with the RP2040 in BOOTSEL mode:
 cd ..
-bash flash.sh
+bash flash.sh build/rover2_rp2040.uf2
 ```
 
 ---
