@@ -102,15 +102,13 @@ hardware_interface::CallbackReturn Rover2SystemHardware::on_init(
   // -----------------------------------------------------------------------
   motor_lut_[0] = {
       // left motor
-      {0.1374, 0.0000},  // deadzone — minimum PWM to produce motion
-      {0.3000, 1.9409}, {0.4000, 3.3857}, {0.5000, 4.8368}, {0.6000, 6.2393},
-      {0.7000, 7.6250}, {0.8000, 8.6263}, {0.9000, 9.2348}, {1.0000, 11.5892},
+    {0.0, 0.0},
+    {1.0, 10.0},
   };
   motor_lut_[1] = {
       // right motor
-      {0.0581, 0.0000},  // deadzone — minimum PWM to produce motion
-      {0.3000, 2.2495}, {0.4000, 3.4411}, {0.5000, 4.6574}, {0.6000, 5.8840},
-      {0.7000, 6.8992}, {0.8000, 7.6071}, {0.9000, 8.1498}, {1.0000, 9.8221},
+      {0.0, 0.0},
+      {1.0, 10.0},
   };
 
   // Sanitize: drop any LUT entry whose rad_s does not strictly exceed the

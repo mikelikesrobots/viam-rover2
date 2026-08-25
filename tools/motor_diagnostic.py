@@ -14,15 +14,19 @@ rover2_system.cpp.
 Requires: pyserial
 """
 
+import argparse
 import math
 import serial
+import statistics
 import threading
 import time
 from typing import Optional, Tuple
 
-LEFT_TICKS_PER_REV = 1570
-RIGHT_TICKS_PER_REV = 1570
 MEASURE_TIME = 4.0  # seconds per PWM step
+SETTLE_TIME = 1.0
+REPEATS = 2
+MOTION_THRESHOLD_RAD_S = 0.2
+MAX_REPEAT_VARIATION = 0.20
 
 
 def _crc_xor(payload: bytes) -> int:
@@ -124,24 +128,11 @@ class Rp2040Bridge:
         return None
 
 
-def linfit(data: list[tuple[float, float]]) -> tuple[float, float, float]:
-    """OLS linear fit y = a*x + b. Returns (slope, intercept, dead_zone)."""
-    n = len(data)
-    sx = sum(x for x, y in data)
-    sy = sum(y for x, y in data)
-    sx2 = sum(x * x for x, y in data)
-    sxy = sum(x * y for x, y in data)
-    denom = n * sx2 - sx * sx
-    if denom == 0:
-        raise ValueError("Degenerate data: all x values are identical")
-    a = (n * sxy - sx * sy) / denom
-    b = (sy - a * sx) / n
-    return a, b, -b / a
-
-
 class MotorDiagnostic:
-    def __init__(self):
-        self.bridge = Rp2040Bridge("/dev/ttyS4", 115200, timeout=0.5)
+    def __init__(self, port, left_ticks_per_rev, right_ticks_per_rev):
+        self.bridge = Rp2040Bridge(port, 115200, timeout=0.5)
+        self.left_ticks_per_rev = left_ticks_per_rev
+        self.right_ticks_per_rev = right_ticks_per_rev
         self.bridge.start_reader()
 
     def stop(self):
@@ -152,29 +143,33 @@ class MotorDiagnostic:
         """Command a fixed PWM for MEASURE_TIME seconds and return (left, right) rad/s."""
         print(f"\nTesting PWM: left={pwm_left:.3f}, right={pwm_right:.3f}")
 
+        settle_start = time.monotonic()
+        while time.monotonic() - settle_start < SETTLE_TIME:
+            self.bridge.set_motors(pwm_left, pwm_right)
+            time.sleep(0.05)
+
         start_enc = self.bridge.get_latest_encoders(timeout=1.0)
         if start_enc is None:
             print("  ERROR: No encoder data!")
             return None
-        start_time = time.time()
+        start_time = time.monotonic()
 
-        while time.time() - start_time < MEASURE_TIME:
+        while time.monotonic() - start_time < MEASURE_TIME:
             self.bridge.set_motors(pwm_left, pwm_right)
-            time.sleep(0.1)
-
-        self.bridge.stop_motors()
-        time.sleep(0.2)
+            time.sleep(0.05)
 
         end_enc = self.bridge.get_latest_encoders(timeout=1.0)
-        dt = time.time() - start_time
+        dt = time.monotonic() - start_time
+        self.bridge.stop_motors()
+        time.sleep(0.3)
         if end_enc is None or dt <= 0:
             print("  ERROR: No encoder data after run!")
             return None
 
         delta_left = end_enc[0] - start_enc[0]
         delta_right = end_enc[1] - start_enc[1]
-        left_rad_s = (delta_left / LEFT_TICKS_PER_REV) * 2 * math.pi / dt
-        right_rad_s = (delta_right / RIGHT_TICKS_PER_REV) * 2 * math.pi / dt
+        left_rad_s = (delta_left / self.left_ticks_per_rev) * 2 * math.pi / dt
+        right_rad_s = (delta_right / self.right_ticks_per_rev) * 2 * math.pi / dt
 
         print(f"  Elapsed: {dt:.2f}s")
         print(f"  Tick delta:  left={delta_left:+8d}, right={delta_right:+8d}")
@@ -182,79 +177,115 @@ class MotorDiagnostic:
 
         if delta_left == 0 and delta_right == 0:
             print("  WARNING: No motion detected!")
-        elif delta_left == 0 or delta_right == 0:
-            print("  WARNING: One motor not responding!")
-        if abs(left_rad_s - right_rad_s) > 5:
-            print("  WARNING: Large motor asymmetry!")
 
         return left_rad_s, right_rad_s
 
+    def _sweep_motor(self, side, pwm_values):
+        """Sweep one motor while holding the other stopped."""
+        data = []
+        invalid = False
+        for pwm in pwm_values:
+            samples = []
+            for _ in range(REPEATS):
+                result = (
+                    self.test_raw_pwm(pwm, 0.0)
+                    if side == "left"
+                    else self.test_raw_pwm(0.0, pwm)
+                )
+                if result is None:
+                    invalid = True
+                    continue
+                target_speed = result[0] if side == "left" else result[1]
+                idle_speed = result[1] if side == "left" else result[0]
+                if abs(idle_speed) > MOTION_THRESHOLD_RAD_S:
+                    print(
+                        f"  ERROR: {side} sweep produced {abs(idle_speed):.3f} rad/s on the "
+                        "stationary encoder. Check cross-talk before calibrating."
+                    )
+                    invalid = True
+                samples.append(abs(target_speed))
+
+            if len(samples) != REPEATS:
+                continue
+            speed = statistics.median(samples)
+            spread = max(samples) - min(samples)
+            allowed_spread = max(0.1, speed * MAX_REPEAT_VARIATION)
+            if spread > allowed_spread:
+                print(
+                    f"  ERROR: {side} PWM {pwm:.2f} is not repeatable: {samples}. "
+                    "Check encoder noise or power stability."
+                )
+                invalid = True
+                continue
+            if speed > MOTION_THRESHOLD_RAD_S:
+                data.append((pwm, speed))
+        return data, invalid
+
+    @staticmethod
+    def _validate_lut(side, data, invalid_measurement):
+        """Reject unsafe data and retain only strictly increasing speed samples."""
+        if invalid_measurement:
+            print(f"ERROR: {side} sweep contained cross-talk or inconsistent measurements.")
+            return None
+        if len(data) < 3:
+            print(f"ERROR: Not enough repeatable {side} motor data (need >= 3 moving points).")
+            return None
+
+        clean = [data[0]]
+        dropped = 0
+        for sample in data[1:]:
+            if sample[1] > clean[-1][1]:
+                clean.append(sample)
+            else:
+                print(
+                    f"  WARNING: Dropping non-monotonic {side} sample PWM={sample[0]:.2f}, "
+                    f"speed={sample[1]:.3f} rad/s."
+                )
+                dropped += 1
+
+        if len(clean) < 3 or dropped > max(2, len(data) // 3):
+            print(f"ERROR: {side} speed does not increase reliably with PWM; refusing LUT output.")
+            return None
+        return clean
+
     def run_calibration_sweep(self):
-        """Sweep motors across the full PWM range, fit a linear model, and print calibration constants."""
+        """Sweep each motor independently and print validated LUTs."""
         print("=" * 60)
         print("Motor Calibration Sweep")
         print("=" * 60)
 
         pwm_values = [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00]
 
-        print("\nSweeping both motors across full PWM range...")
+        print("\nSweeping left motor with right motor stopped...")
         print("-" * 60)
+        left_data, left_invalid = self._sweep_motor("left", pwm_values)
 
-        left_data: list[tuple[float, float]] = []
-        right_data: list[tuple[float, float]] = []
-
-        for pwm in pwm_values:
-            result = self.test_raw_pwm(pwm, pwm)
-            time.sleep(0.5)
-            if result is None:
-                continue
-            left_rad_s, right_rad_s = result
-            if left_rad_s > 0.1:
-                left_data.append((pwm, left_rad_s))
-            if right_rad_s > 0.1:
-                right_data.append((pwm, right_rad_s))
+        print("\nSweeping right motor with left motor stopped...")
+        print("-" * 60)
+        right_data, right_invalid = self._sweep_motor("right", pwm_values)
 
         print("\n" + "=" * 60)
         print("Calibration Results")
         print("=" * 60)
 
-        ld = rd = None
-        if len(left_data) < 3:
-            print("ERROR: Not enough left motor data for a fit (need >= 3 moving points).")
+        left_clean = self._validate_lut("left", left_data, left_invalid)
+        right_clean = self._validate_lut("right", right_data, right_invalid)
+        if left_clean is not None and right_clean is not None:
+            self._print_lut(left_clean, right_clean)
         else:
-            la, lb, ld = linfit(left_data)
-            print(f"\nLeft motor:")
-            print(f"  PWM factor (slope) : {la:.4f} rad/s per PWM unit")
-            print(f"  Dead zone          : {ld:.4f} PWM")
-            print(f"  Data points        : {left_data}")
+            print("\nNo LUT was generated. Fix the reported measurement problems and rerun.")
 
-        if len(right_data) < 3:
-            print("ERROR: Not enough right motor data for a fit (need >= 3 moving points).")
-        else:
-            ra, rb, rd = linfit(right_data)
-            print(f"\nRight motor:")
-            print(f"  PWM factor (slope) : {ra:.4f} rad/s per PWM unit")
-            print(f"  Dead zone          : {rd:.4f} PWM")
-            print(f"  Data points        : {right_data}")
-
-        if ld is not None and rd is not None:
-            print("\n" + "=" * 60)
-            print("Deadzones (PWM threshold where motion begins):")
-            print("-" * 60)
-            print(f"  Left  deadzone: {ld:.4f} PWM")
-            print(f"  Right deadzone: {rd:.4f} PWM")
-            self._print_lut(left_data, ld, right_data, rd)
-
-    def _print_lut(self, left_data, left_deadzone, right_data, right_deadzone):
-        """Print C++ LUT initialiser blocks ready to paste into rover2_system.cpp."""
+    def _print_lut(self, left_data, right_data):
+        """Print validated C++ LUT initialiser blocks."""
         print("\n" + "=" * 60)
         print("Paste the block below into rover2_system.cpp on_init(),")
         print("replacing the existing motor_lut_ placeholder entries:")
         print("-" * 60)
-        for side, data, dz in (("left", left_data, left_deadzone), ("right", right_data, right_deadzone)):
+        for side, data in (("left", left_data), ("right", right_data)):
             idx = 0 if side == "left" else 1
+            deadzone = data[0][0]
             print(f"  motor_lut_[{idx}] = {{  // {side} motor")
-            print(f"      {{{dz:.4f}, 0.0000}},  // deadzone — minimum PWM to produce motion")
+            print(f"      {{{deadzone:.4f}, 0.0000}},  // first repeatable moving PWM")
             for pwm, rad_s in data:
                 print(f"      {{{pwm:.4f}, {rad_s:.4f}}},")
             print("  };")
@@ -262,7 +293,15 @@ class MotorDiagnostic:
 
 
 def main():
-    diag = MotorDiagnostic()
+    parser = argparse.ArgumentParser(description="Calibrate wheel PWM-to-speed LUTs")
+    parser.add_argument("--port", required=True)
+    parser.add_argument("--left-ticks-per-rev", type=float, required=True)
+    parser.add_argument("--right-ticks-per-rev", type=float, required=True)
+    args = parser.parse_args()
+    if args.left_ticks_per_rev <= 0 or args.right_ticks_per_rev <= 0:
+        parser.error("ticks-per-rev values must be positive")
+
+    diag = MotorDiagnostic(args.port, args.left_ticks_per_rev, args.right_ticks_per_rev)
     try:
         diag.run_calibration_sweep()
     finally:

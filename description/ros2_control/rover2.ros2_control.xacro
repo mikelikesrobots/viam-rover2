@@ -10,8 +10,8 @@
           <param name="serial_port">/dev/ttyS4</param>
           <param name="baud_rate">115200</param>
           <param name="controller_namespace">rover2_base_controller</param>
-          <param name="left_ticks_per_rev">1800</param>
-          <param name="right_ticks_per_rev">1570</param>
+          <param name="left_ticks_per_rev">1000</param>
+          <param name="right_ticks_per_rev">1000</param>
           <param name="encoder_telemetry_hz">75</param>
           <param name="imu_telemetry_hz">100</param>
           <param name="battery_telemetry_hz">1</param>
