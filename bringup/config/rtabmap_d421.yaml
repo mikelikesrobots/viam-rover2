@@ -29,6 +29,10 @@ rtabmap:
     Optimizer/Strategy: "2"
     Reg/Force3DoF: 'true'
     Reg/Strategy: "2"
+    # Avoid SIGSEGV in the installed g2o SBACam bundle-adjustment code.
+    # Keep visual matching and refine PnP without bundle adjustment.
+    Vis/BundleAdjustment: "0"
+    Vis/PnPRefineIterations: "1"
     RGBD/NeighborLinkRefining: "True"
     Icp/MaxCorrespondenceDistance: "0.10"
     Icp/PointToPlane: "false"
@@ -52,11 +56,11 @@ rtabmap:
     odom_sensor_sync: true
 
     # ── Sensor inputs ──────────────────────────────────────────────────────────
-    # Keep RTAB-Map mapping on the synthetic front scan generated from the
-    # depth image. ICP odometry still consumes the native pointcloud.
+    # Use infra1 as the grayscale visual image, paired with native depth.
+    # Keep the centre-row scan for ICP refinement and the 2-D occupancy grid.
     subscribe_rgbd: false
-    subscribe_depth: false
-    subscribe_rgb: false
+    subscribe_depth: true
+    subscribe_rgb: true
     subscribe_scan: true
     subscribe_scan_cloud: false
     approx_sync: true

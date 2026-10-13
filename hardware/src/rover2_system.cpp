@@ -100,14 +100,12 @@ hardware_interface::CallbackReturn Rover2SystemHardware::on_init(
   // Replace these placeholder entries with the output of motor_diagnostic.py
   // after running a calibration sweep on the actual hardware.
   // -----------------------------------------------------------------------
-  motor_lut_[0] = {
-      // left motor
-    {0.0, 0.0},
-    {1.0, 10.0},
+  motor_lut_[0] = {  // left motor
+      {0.0, 0.0000},
+      {1.0, 10.0},
   };
-  motor_lut_[1] = {
-      // right motor
-      {0.0, 0.0},
+  motor_lut_[1] = {  // right motor
+      {0.0, 0.0000},
       {1.0, 10.0},
   };
 

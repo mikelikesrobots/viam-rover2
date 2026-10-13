@@ -75,7 +75,7 @@ def generate_launch_description():
         ros_arguments=["--log-level", "warn"],
     )
 
-    # Construct vision nodes: RealSense D421 and node to convert depth image to laser scan
+    # RealSense D421 depth and infrared streams.
     realsense_node = Node(
         package="realsense2_camera",
         executable="realsense2_camera_node",
@@ -84,7 +84,9 @@ def generate_launch_description():
         namespace="",
         parameters=[
             {
-                "align_depth.enable": True,
+                "align_depth.enable": False,
+                "enable_color": False,
+                "enable_depth": True,
                 "pointcloud.enable": False,
                 "enable_sync": True,
                 "enable_infra1": True,
@@ -102,7 +104,14 @@ def generate_launch_description():
             ("/depth", "/camera/depth/image_rect_raw"),
             ("/depth_camera_info", "/camera/depth/camera_info"),
         ],
-        parameters=[{"scan_time": 0.033}, {"range_min": 0.1}, {"range_max": 2.5}],
+        parameters=[
+            {
+                "scan_time": 0.033,
+                "range_min": 0.1,
+                "range_max": 2.5,
+                "scan_height": 1,
+            }
+        ],
         ros_arguments=["--log-level", "warn"],
     )
 
@@ -121,8 +130,8 @@ def generate_launch_description():
         control_launch,
         camera_tf,
         realsense_node,
-        stamper_node,
         depthimage_to_laserscan_node,
+        stamper_node,
     ]
 
     return LaunchDescription(declared_arguments + nodes)

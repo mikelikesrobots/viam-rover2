@@ -12,7 +12,7 @@ Two Intel components are central to this project:
 
 **Radxa X4 (Intel N100)** - Gives full compatibility with standard Ubuntu and ROS 2 packages The N100's efficiency (6 W TDP) suits a battery-powered rover, while still providing enough headroom for SLAM and Nav2. The Radxa X4 pairs the N100 with a built-in RP2040, eliminating the need for a separate microcontroller board for GPIO and PWM.
 
-**Intel RealSense D421** - A compact depth camera with a mature ROS 2 driver (`realsense2_camera`) that streams depth and infrared simultaneously. RTAB-Map consumes the depth stream directly for 3-D mapping; the infrared image provides a reliable texture source in low-light conditions where RGB cameras struggle.
+**Intel RealSense D421** - A compact depth camera with a mature ROS 2 driver (`realsense2_camera`) that streams depth and infrared simultaneously. RTAB-Map uses infra1 grayscale images paired with native depth for visual feature matching and loop closure, with scan ICP refinement and EKF odometry.
 
 Both components share the Intel software ecosystem: OpenVINO can accelerate future inference workloads on the same N100 hardware without additional accelerator cards.
 

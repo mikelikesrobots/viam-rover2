@@ -294,7 +294,7 @@ class MotorDiagnostic:
 
 def main():
     parser = argparse.ArgumentParser(description="Calibrate wheel PWM-to-speed LUTs")
-    parser.add_argument("--port", required=True)
+    parser.add_argument("--port", default="/dev/ttyS4")
     parser.add_argument("--left-ticks-per-rev", type=float, required=True)
     parser.add_argument("--right-ticks-per-rev", type=float, required=True)
     args = parser.parse_args()
