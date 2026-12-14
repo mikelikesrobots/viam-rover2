@@ -9,13 +9,22 @@
     <PipelineSequence name="NavigateWithReplanning">
       <RateController hz="1.0">
         <RecoveryNode number_of_retries="1" name="ComputePathToPose">
-          <ComputePathToPose
+          <Sequence name="PlanAndSmooth">
+            <ComputePathToPose
               goal="{goal}"
-              path="{path}"
+              path="{unsmoothed_path}"
               planner_id="GridBased"
               server_name="compute_path_to_pose"
               server_timeout="20"
               error_code_id="{compute_path_error_code}"/>
+          <SmoothPath
+              unsmoothed_path="{unsmoothed_path}"
+              smoothed_path="{path}"
+              smoother_id="simple_smoother"
+              max_smoothing_duration="0.5"
+              check_for_collisions="true"
+              error_code_id="{smooth_path_error_code}"/>
+          </Sequence>
           <Sequence name="PlanFailureRecovery">
             <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
             <ClearEntireCostmap
@@ -57,12 +66,22 @@
               server_timeout="10"/>
             <Wait wait_duration="2" server_name="wait" server_timeout="10"/>
           </RoundRobin>
-          <ComputePathToPose
+          <Sequence name="PlanAndSmooth">
+            <ComputePathToPose
               goal="{goal}"
-              path="{path}"
+              path="{unsmoothed_path}"
               planner_id="GridBased"
               server_name="compute_path_to_pose"
-              server_timeout="20"/>
+              server_timeout="20"
+              error_code_id="{compute_path_error_code}"/>
+            <SmoothPath
+                unsmoothed_path="{unsmoothed_path}"
+                smoothed_path="{path}"
+                smoother_id="simple_smoother"
+                max_smoothing_duration="0.5"
+                check_for_collisions="true"
+                error_code_id="{smooth_path_error_code}"/>
+            </Sequence>
         </Sequence>
       </RecoveryNode>
     </PipelineSequence>
